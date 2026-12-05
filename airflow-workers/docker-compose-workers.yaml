@@ -67,6 +67,9 @@ x-worker-common: &worker-common
     AIRFLOW__CORE__LOAD_EXAMPLES: "false"
     AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
 
+    # Quantas tasks cada worker executa ao mesmo tempo (padrão: 16) 
+    AIRFLOW__CELERY__WORKER_CONCURRENCY: 2
+
   # Inicia o processo worker do Celery escutando a fila "default".
   # (-q = queue. Workers podem escutar filas diferentes para separar tipos de
   # trabalho, por exemplo uma fila só para tasks pesadas.)
@@ -122,6 +125,7 @@ services:
         aliases: [worker-1]
 
   # ---------------------------------------------------------------------------
+
   # Worker 2
   # ---------------------------------------------------------------------------
   airflow-worker-2:
@@ -131,6 +135,17 @@ services:
     networks:
       scheduler-net:
         aliases: [worker-2]
+
+# --------------------------------------------------------------------------- 
+# Worker 3 
+# --------------------------------------------------------------------------- 
+  airflow-worker-3:
+    <<: *worker-common
+    container_name: airflow-worker-3
+    hostname: worker-3
+    networks:
+      scheduler-net:
+        aliases: [worker-3]
 
 # =============================================================================
 # REDE
