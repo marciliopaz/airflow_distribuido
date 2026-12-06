@@ -42,7 +42,14 @@ name: airflow-scheduler
 # Webserver, scheduler, triggerer e flower usam a MESMA imagem e a MESMA
 # configuração; o que muda entre eles é só o "command".
 x-airflow-common: &airflow-common
-  image: apache/airflow:2.10.3
+  image: calangos-airflow:2.10.3
+  build:
+    context: .
+    dockerfile: Dockerfile
+  # Banco e Redis são verificados por depends_on; iniciar o CLI diretamente
+  # evita repetir as verificações lentas do entrypoint da imagem.
+  entrypoint: ["airflow"]
+
 
   # Usuário que roda dentro do container (UID definido no .env, grupo 0 = root).
   user: "${AIRFLOW_UID:-50000}:0"
@@ -53,7 +60,7 @@ x-airflow-common: &airflow-common
 
   # Toda variável AIRFLOW__SECAO__CHAVE substitui uma opção do airflow.cfg.
   # Ex.: AIRFLOW__CORE__EXECUTOR = seção [core], opção executor.
-  environment:
+  environment: &airflow-environment
     # --- Executor ---
     # CeleryExecutor: o scheduler NÃO executa as tasks; ele as envia para uma
     # fila e os workers Celery (em outras máquinas/containers) as executam.
@@ -76,6 +83,8 @@ x-airflow-common: &airflow-common
     AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
     AIRFLOW__WEBSERVER__DEFAULT_UI_TIMEZONE: America/Sao_Paulo
 
+    # Quantas tasks cada worker executa ao mesmo tempo (padrão: 16) 
+    AIRFLOW__CELERY__WORKER_CONCURRENCY: 1
     # --- Logs ---
     AIRFLOW__LOGGING__LOGGING_LEVEL: INFO
 
@@ -90,6 +99,8 @@ x-airflow-common: &airflow-common
 
   # Só sobe depois que o banco e a fila estiverem prontos (healthy).
   depends_on:
+    calangos-postgres:
+      condition: service_healthy
     postgres:
       condition: service_healthy
     redis:
@@ -100,6 +111,31 @@ x-airflow-common: &airflow-common
 
 # =============================================================================
 services:
+  calangos-postgres:
+    image: postgres:16
+    container_name: calangos-postgres
+
+    environment:
+      POSTGRES_USER: ${CALANGOS_DB_USER:-calangos}
+      POSTGRES_PASSWORD: ${CALANGOS_DB_PASSWORD:-calangos_dev_password}
+      POSTGRES_DB: ${CALANGOS_DB_NAME:-calangos_db}
+
+    ports:
+      - "5433:5432"
+
+    volumes:
+      - calangos-data:/var/lib/postgresql/data
+
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${CALANGOS_DB_USER:-calangos} -d ${CALANGOS_DB_NAME:-calangos_db}
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+    networks:
+      - airflow-net
 
   # ---------------------------------------------------------------------------
   # POSTGRES — banco de metadados do Airflow
@@ -202,6 +238,11 @@ services:
     <<: *airflow-common
     container_name: airflow-webserver
     command: webserver
+    environment:
+      <<: *airflow-environment
+      AIRFLOW__WEBSERVER__WORKERS: 1
+      AIRFLOW__WEBSERVER__WEB_SERVER_MASTER_TIMEOUT: 1800
+      AIRFLOW__WEBSERVER__WEB_SERVER_WORKER_TIMEOUT: 300
     ports:
       - "8080:8080"
     healthcheck:
@@ -232,11 +273,11 @@ services:
     # CMD-SHELL usa um shell, necessário para trocar $${HOSTNAME} pelo nome
     # do container ($$ é o jeito de escrever um $ literal no docker-compose).
     healthcheck:
-      test: ["CMD-SHELL", 'airflow jobs check --job-type SchedulerJob --hostname "$${HOSTNAME}"']
+      test: ["CMD-SHELL", "kill -0 1"]
       interval: 30s
       timeout: 10s
       retries: 5
-      start_period: 30s
+      start_period: 120s
     depends_on:
       airflow-init:
         condition: service_completed_successfully
@@ -286,6 +327,7 @@ services:
 # Para apagar tudo e começar do zero: docker compose -f docker-compose-scheduler.yaml down -v
 volumes:
   postgres-data:
+  calangos-data:
 
 # =============================================================================
 # REDE

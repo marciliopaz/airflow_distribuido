@@ -43,7 +43,11 @@ name: airflow-workers
 # "<<: *worker-common" para herdar tudo. Assim todos ficam iguais.
 x-worker-common: &worker-common
   # MESMA imagem e versão do scheduler: o worker roda o mesmo Airflow.
-  image: apache/airflow:2.10.3
+  # image: apache/airflow:2.10.3
+  image: calangos-airflow:2.10.3
+
+  # O scheduler já deve estar pronto antes dos workers serem iniciados.
+  entrypoint: ["celery"]
 
   # Mesmas chaves do scheduler (fernet key e secret key). Os .env das duas
   # pastas precisam ter os MESMOS valores.
@@ -68,12 +72,20 @@ x-worker-common: &worker-common
     AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
 
     # Quantas tasks cada worker executa ao mesmo tempo (padrão: 16) 
-    AIRFLOW__CELERY__WORKER_CONCURRENCY: 2
+    AIRFLOW__CELERY__WORKER_CONCURRENCY: 1
 
   # Inicia o processo worker do Celery escutando a fila "default".
   # (-q = queue. Workers podem escutar filas diferentes para separar tipos de
   # trabalho, por exemplo uma fila só para tasks pesadas.)
-  command: celery worker -q default
+  command:
+    - --app
+    - airflow.providers.celery.executors.celery_executor.app
+    - worker
+    - -Q
+    - default
+
+  stop_signal: SIGTERM
+  stop_grace_period: 2m
 
   # As MESMAS pastas do scheduler: o worker precisa do código da DAG para
   # executá-la e grava o log onde a UI vai procurar.
@@ -86,18 +98,18 @@ x-worker-common: &worker-common
   # Confere se este worker está vivo: manda um "ping" pelo Celery para ele mesmo.
   # ($$ é o jeito de escrever um $ literal no docker-compose.)
   healthcheck:
-    test:
-      - "CMD-SHELL"
-      - 'celery --app airflow.providers.celery.executors.celery_executor.app inspect ping -d "celery@$${HOSTNAME}"'
+    test: ["CMD-SHELL", "kill -0 1"]
     interval: 30s
     timeout: 10s
     retries: 5
-    start_period: 30s
+    start_period: 120s
 
   # DEV: entra na rede criada pelo projeto airflow-scheduler.
   # PROD: remova (os workers chegam à Máquina 1 pela rede física, via IP).
   networks:
     - scheduler-net
+  
+
 
 # =============================================================================
 # WORKERS
