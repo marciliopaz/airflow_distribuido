@@ -87,6 +87,8 @@ services:
       - worker
       - -Q
       - default
+      - --autoscale
+      - 5,1
 
     stop_signal: SIGTERM
     stop_grace_period: 2m
