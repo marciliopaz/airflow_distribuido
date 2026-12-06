@@ -78,7 +78,7 @@ services:
       AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
       AIRFLOW__CORE__LOAD_EXAMPLES: "false"
       AIRFLOW__CORE__DEFAULT_TIMEZONE: America/Sao_Paulo
-      AIRFLOW__CELERY__WORKER_CONCURRENCY: "5"
+      AIRFLOW__CELERY__WORKER_CONCURRENCY: "1"
 
     # Inicia o processo worker do Celery escutando a fila "default".
     command:
@@ -87,8 +87,6 @@ services:
       - worker
       - -Q
       - default
-      - --autoscale
-      - 5,1 
     stop_signal: SIGTERM
     stop_grace_period: 2m
 
